@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:ital,wght@0,100..900;1,100..900&display=swap" rel="stylesheet">
+    <title>A4 雙面標籤產生器</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* ---------------------------------------------------
+           列印與 A4 頁面核心樣式 (精準度關鍵)
+           --------------------------------------------------- */
+
+        /* 定義 A4 紙張與邊界消除 */
+        @page { size: A4; margin: 0; }
+        
+        @media print {
+            body { background: white !important; }
+            .no-print { display: none !important; }
+            #print-area { display: block !important; overflow: visible !important; height: auto !important; }
+        }
+
+        /* 每一頁 A4 的設定 */
+        .page {
+            width: 210mm;
+            height: 297mm;
+            background: white;
+            padding: 3.5mm 5mm; 
+            box-sizing: border-box;
+            page-break-after: always;
+            display: grid;
+            grid-template-columns: repeat(8, 25mm);
+            grid-template-rows: repeat(29, 10mm);
+            overflow: hidden;
+        }
+
+        /* 標籤基礎設定 */
+        .label {
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            font-size: 13px;
+            padding: 1mm 2mm;
+            overflow: hidden;
+            word-break: break-all;
+        }
+
+        /* 【正面】印出淺色裁切線 */
+        .front-page .label {
+            border: 0.1mm solid #f8f8f8;
+        }
+
+        /* 【背面】魔法設定：鏡像反轉 */
+        .back-page {
+            direction: rtl;
+        }
+        .back-page .label {
+            direction: ltr;
+            border: 0.1mm solid #f8f8f8;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-['Roboto_Condensed','Microsoft_JhengHei',sans-serif] min-h-screen">
+
+    <!-- 主容器：左右分欄，手機上下 -->
+    <div class="no-print flex flex-col lg:flex-row h-screen">
+        <!-- 左側：產生器面板 -->
+        <div class="w-full lg:w-96 bg-white border-b lg:border-b-0 lg:border-r border-gray-200 p-5 flex-shrink-0 overflow-y-auto">
+            <div class="flex items-center gap-2 mb-4">
+                <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/></svg>
+                <h1 class="text-lg font-bold text-gray-800">A4 雙面標籤產生器</h1>
+            </div>
+            <p class="text-xs text-gray-500 mb-1">標籤尺寸：1cm × 2.5cm ｜ 每頁 8×29 = 232 枚</p>
+
+            <label class="block text-sm font-medium text-gray-700 mb-1 mt-3">標籤文字（一行一個）</label>
+            <textarea id="textInput" class="w-full h-40 border border-gray-300 rounded-md px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-y" placeholder="標籤文字1&#10;標籤文字2&#10;標籤文字3..."></textarea>
+
+            <div class="bg-amber-50 border border-amber-200 rounded-md p-3 mt-2 text-xs text-amber-700">
+                ⚠ 列印時請將「邊界」設為「無」或最小值！
+            </div>
+
+            <button onclick="generateLabels()" class="w-full mt-4 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold py-2.5 px-4 rounded-md transition-colors">
+                產生標籤並準備列印
+            </button>
+            <button onclick="window.print()" id="btnPrint" class="w-full mt-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold py-2.5 px-4 rounded-md transition-colors hidden">
+                🖨 再次列印
+            </button>
+        </div>
+
+        <!-- 右側：預覽區 (整體可滾動容器) -->
+        <div class="flex-1 min-h-0 overflow-y-auto p-5 bg-gray-100">
+            <div id="preview-area" class="flex flex-col items-center gap-5">
+                <div class="text-gray-400 text-sm mt-20">預覽區：產生標籤後會顯示在此</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 實際列印區域 (螢幕隱藏，列印時顯示) -->
+    <div id="print-area" class="hidden print:block"></div>
+
+    <script>
+        function generateLabels() {
+            const input = document.getElementById('textInput').value;
+            const lines = input.split('\n').map(line => line.trim()).filter(line => line !== '');
+            
+            if (lines.length === 0) {
+                alert("請先輸入文字！");
+                return;
+            }
+
+            const printArea = document.getElementById('print-area');
+            const previewArea = document.getElementById('preview-area');
+            printArea.innerHTML = '';
+            previewArea.innerHTML = '';
+
+            const LABELS_PER_PAGE = 8 * 29; 
+
+            for (let i = 0; i < lines.length; i += LABELS_PER_PAGE) {
+                const chunk = lines.slice(i, i + LABELS_PER_PAGE);
+                
+                const frontPage = document.createElement('div');
+                frontPage.className = 'page front-page';
+                
+                const backPage = document.createElement('div');
+                backPage.className = 'page back-page';
+
+                for (let j = 0; j < LABELS_PER_PAGE; j++) {
+                    const text = chunk[j] || '';
+
+                    // 正面格子
+                    const frontLabel = document.createElement('div');
+                    frontLabel.className = 'label';
+                    frontLabel.textContent = text;
+                    frontPage.appendChild(frontLabel);
+
+                    // 背面格子 (由於 back-page 有 direction: rtl，順序會自動變成鏡像)
+                    const backLabel = document.createElement('div');
+                    backLabel.className = 'label';
+                    backLabel.textContent = text;
+                    backPage.appendChild(backLabel);
+                }
+
+                // 加入列印區
+                printArea.appendChild(frontPage);
+                printArea.appendChild(backPage);
+
+                // 加入預覽區（僅正面的縮小版）
+                const pageNum = Math.floor(i / LABELS_PER_PAGE) + 1;
+
+                const previewCard = document.createElement('div');
+                previewCard.className = 'bg-white rounded-lg shadow-sm border border-gray-200 p-3 w-full max-w-xl';
+
+                const previewTitle = document.createElement('div');
+                previewTitle.className = 'text-xs font-semibold text-gray-500 mb-2';
+                previewTitle.textContent = '第 ' + pageNum + ' 頁正面（共 ' + Math.min(chunk.length, LABELS_PER_PAGE) + ' 枚標籤）';
+                previewCard.appendChild(previewTitle);
+
+                // 用一個固定比例的外框包住縮小後的頁面
+                const previewWrapper = document.createElement('div');
+                previewWrapper.style.position = 'relative';
+                previewWrapper.style.width = '100%';
+                previewWrapper.style.paddingBottom = (297 / 210 * 100).toFixed(2) + '%'; // A4 比例
+                previewWrapper.style.overflow = 'hidden';
+
+                const previewClone = frontPage.cloneNode(true);
+                previewClone.style.position = 'absolute';
+                previewClone.style.top = '0';
+                previewClone.style.left = '0';
+                previewClone.style.width = '210mm';
+                previewClone.style.height = '297mm';
+                previewClone.style.transform = 'scale(var(--preview-scale))';
+                previewClone.style.transformOrigin = 'top left';
+
+                previewWrapper.appendChild(previewClone);
+                previewCard.appendChild(previewWrapper);
+                previewArea.appendChild(previewCard);
+
+                // 計算縮放比例以適應容器寬度
+                requestAnimationFrame(() => {
+                    const containerW = previewWrapper.offsetWidth;
+                    const pageW = 210 * 3.7795275591; // mm to px (approx)
+                    const scale = containerW / pageW;
+                    previewClone.style.transform = 'scale(' + scale + ')';
+                });
+            }
+
+            // 顯示再次列印按鈕
+            document.getElementById('btnPrint').classList.remove('hidden');
+
+            // 延遲呼叫列印
+            setTimeout(() => {
+                window.print();
+            }, 500);
+        }
+    </script>
+
+</body>
+</html>
